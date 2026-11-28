@@ -24,10 +24,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install ESPHome and esptool
-        run: pip install esphome esptool
+        run: pip install "esphome>=2026.11.0" esptool
 
       - name: Extract Version from YAML
         id: get_version
