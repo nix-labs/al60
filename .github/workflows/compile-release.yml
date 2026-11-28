@@ -20,8 +20,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
-        with:
-          fetch-tags: true
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -50,29 +48,20 @@ jobs:
         run: |
           mkdir -p public/firmware
           mkdir -p public/static
-          BUILD_PATH=".esphome/build/al60/.pioenvs/al60"
+          BUILD_PATH=".esphome/build/al60/build"
           V_NUM="${{ steps.get_version.outputs.firmware_version }}"
 
-          # 1. Copy individual parts
-          cp $BUILD_PATH/bootloader.bin public/firmware/bootloader.bin
-          cp $BUILD_PATH/partitions.bin public/firmware/partitions.bin
-          cp $BUILD_PATH/ota_data_initial.bin public/firmware/ota_data_initial.bin
-          cp $BUILD_PATH/firmware.bin public/firmware/al60_${V_NUM}_ota.bin
+          # 1. Copy individual parts and factory/OTA images
+          cp "$BUILD_PATH/bootloader/bootloader.bin" public/firmware/bootloader.bin
+          cp "$BUILD_PATH/partition_table/partition-table.bin" public/firmware/partitions.bin
+          cp "$BUILD_PATH/ota_data_initial.bin" public/firmware/ota_data_initial.bin
+          cp "$BUILD_PATH/firmware.ota.bin" "public/firmware/al60_${V_NUM}_ota.bin"
+          cp "$BUILD_PATH/firmware.factory.bin" "public/firmware/al60_${V_NUM}_factory.bin"
 
           # 2. Bake the version into al60.yaml for the end-user import
           # Using single quotes for the search pattern hides ${version} from the GitHub runner
           cp al60.yaml public/al60.yaml
           sed -i 's/v\${version}/v'"$V_NUM"'/g' public/al60.yaml
-
-          # 3. Create Merged Factory Binary
-          esptool.py --chip esp32c3 merge_bin \
-            -o public/firmware/al60_${V_NUM}_factory.bin \
-            --flash_mode dio \
-            --flash_size 4MB \
-            0x0000 public/firmware/bootloader.bin \
-            0x8000 public/firmware/partitions.bin \
-            0xd000 public/firmware/ota_data_initial.bin \
-            0x10000 public/firmware/al60_${V_NUM}_ota.bin
 
           # 4. Calculate MD5
           MD5_OTA=$(md5sum public/firmware/al60_${V_NUM}_ota.bin | awk '{ print $1 }')
@@ -80,6 +69,7 @@ jobs:
           # 5. Extract Release Notes from Annotated Tag (fallback to default)
           TAG_NOTES=""
           if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            git fetch --depth=1 --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
             TAG_NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
           fi
           if [[ -z "$TAG_NOTES" ]]; then
