@@ -45,16 +45,13 @@ globals:
     restore_value: true
     initial_value: "0"
 
-esphome:
-  platformio_options:
-    board_build.flash_mode: dio
-
 esp32:
   board: esp32-c3-devkitm-1
   variant: ESP32C3
   framework:
     type: esp-idf
     sdkconfig_options:
+      CONFIG_ESPTOOLPY_FLASHMODE_DIO: "y"
       # Performance tuning for smooth LED animations on ESP32-C3.
       # These settings ensure the LED data transmission is not interrupted by WiFi tasks.
       CONFIG_RMT_ISR_IRAM_SAFE: "y"

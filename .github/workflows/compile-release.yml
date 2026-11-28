@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-tags: true
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -75,7 +77,22 @@ jobs:
           # 4. Calculate MD5
           MD5_OTA=$(md5sum public/firmware/al60_${V_NUM}_ota.bin | awk '{ print $1 }')
 
-          # 5. Create Manifest
+          # 5. Extract Release Notes from Annotated Tag (fallback to default)
+          TAG_NOTES=""
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG_NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          fi
+          if [[ -z "$TAG_NOTES" ]]; then
+            TAG_NOTES="Firmware update for NIX labs AL60 v${V_NUM}"
+          fi
+          SUMMARY_JSON=$(printf '%s' "$TAG_NOTES" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
+          {
+            echo "release_notes<<EOF_NOTES"
+            printf '%s\n' "$TAG_NOTES"
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+          # 6. Create Manifest
           cat <<EOF > public/firmware/manifest.json
           {
             "name": "NIX labs AL60",
@@ -91,7 +108,7 @@ jobs:
                   "path": "https://assets.nixlabs.com.au/al60/firmware/al60_${V_NUM}_ota.bin",
                   "md5": "$MD5_OTA",
                   "release_url": "https://github.com/n33174/al60/releases/tag/v${V_NUM}",
-                  "summary": "Firmware update for NIX labs AL60 v${V_NUM}"
+                  "summary": $SUMMARY_JSON
                 }
               }
             ]
@@ -110,7 +127,7 @@ jobs:
             public/firmware/*.bin \
             public/firmware/manifest.json \
             --title "Release ${{ steps.get_version.outputs.firmware_version }}" \
-            --notes "Automated firmware build for $V_NUM" \
+            --notes "${{ steps.prepare_assets.outputs.release_notes }}" \
             --generate-notes
 
       - name: Upload Pages Artifact

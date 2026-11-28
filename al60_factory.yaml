@@ -1,7 +1,7 @@
 substitutions:
   name: "al60"
   friendly_name: "NIX labs AL60 Clock"
-  version: "0.1.0"
+  version: "1.1.0"
   time_zone: "AEST-10"
 
 esphome:
@@ -42,7 +42,7 @@ external_components:
     components: [ring_clock]
 
 # Bluetooth Provisioning
-esp32_improv:
+improv_ble:
   authorizer: none
 
 # Serial Provisioning

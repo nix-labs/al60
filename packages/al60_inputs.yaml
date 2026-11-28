@@ -19,6 +19,22 @@ switch:
     web_server:
       sorting_group_id: sorting_timer
       sorting_weight: 7
+  - platform: template
+    name: "Second Tick Sound"
+    id: tick_sound
+    optimistic: True
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: sorting_clock
+      sorting_weight: 8
+  - platform: template
+    name: "Hourly Chime"
+    id: hourly_chime
+    optimistic: True
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: sorting_clock
+      sorting_weight: 9
 
 select:
   # Light Control Mode (Select)

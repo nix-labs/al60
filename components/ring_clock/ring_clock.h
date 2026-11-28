@@ -170,6 +170,9 @@ public:
   // Applies any pending sntp_stop() that couldn't run at boot time.
   void set_network_ready();
 
+  // Parse a POSIX TZ string and apply it via esphome::time::set_global_tz().
+  void set_timezone(const std::string &posix_tz);
+
   void add_on_timer_started_callback(std::function<void()> callback);
   void add_on_timer_stopped_callback(std::function<void()> callback);
   void add_on_timer_finished_callback(std::function<void()> callback);
@@ -191,8 +194,10 @@ public:
 
   // --- Alarm Logic ---
   void start_alarm();
+  bool is_alarm_active() const { return _alarm_active; }
   void on_alarm_triggered();
   void add_on_alarm_triggered_callback(std::function<void()> callback);
+  void add_on_second_tick_callback(std::function<void()> callback);
 
   // --- Default Color Setters (Optional overrides) ---
   void set_default_hour_color(Color color) { _default_hour_color = color; }
@@ -242,6 +247,7 @@ protected:
   std::vector<ColorPoint> _humid_color_points;
 
   int last_second{-1};
+  int _last_tick_second{-1};
   uint32_t last_second_timestamp{0};
 
   // --- Helpers ---
@@ -339,6 +345,7 @@ private:
   CallbackManager<void()> _on_stopwatch_paused_callback_;
   CallbackManager<void()> _on_stopwatch_reset_callback_;
   CallbackManager<void()> _on_alarm_triggered_callback_;
+  CallbackManager<void()> _on_second_tick_callback_;
 };
 
 // --- Triggers ---
@@ -377,6 +384,10 @@ public:
 class StopwatchResetTrigger : public Trigger<> {
 public:
   explicit StopwatchResetTrigger(RingClock *parent);
+};
+class SecondTickTrigger : public Trigger<> {
+public:
+  explicit SecondTickTrigger(RingClock *parent);
 };
 
 } // namespace ring_clock

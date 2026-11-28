@@ -180,6 +180,25 @@ ring_clock:
   on_stopwatch_reset:
     then:
       - rtttl.play: "sw_reset:d=16,o=6,b=120:c,d,e,f,g"
+  on_second_tick:
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: tick_sound
+              - lambda: |-
+                  auto now = id(sntp_time)->now();
+                  bool chime_due = id(hourly_chime)->state && now.minute == 0 && now.second == 0;
+                  return id(boot_complete) && !chime_due && !id(buzzer_rtttl)->is_playing();
+          then:
+            - lambda: |-
+                id(buzzer)->update_frequency(1600.0f);
+                id(buzzer)->set_level(0.018f);
+            - delay: 5ms
+            - lambda: |-
+                if (!id(buzzer_rtttl)->is_playing()) {
+                  id(buzzer)->set_level(0.0f);
+                }
 
 script:
   - id: update_master_light
@@ -238,7 +257,7 @@ light:
     name: "Master Light"
     platform: esp32_rmt_led_strip
     max_refresh_rate: 25ms
-    rgb_order: GRB
+    channel_colors: GRB
     chipset: ws2812
     pin: GPIO10
     num_leds: 108

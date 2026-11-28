@@ -15,6 +15,7 @@ CONF_ON_TIMER_STOPPED = 'on_timer_stopped'
 CONF_ON_STOPWATCH_STARTED = 'on_stopwatch_started'
 CONF_ON_STOPWATCH_PAUSED = 'on_stopwatch_paused'
 CONF_ON_STOPWATCH_RESET = 'on_stopwatch_reset'
+CONF_ON_SECOND_TICK = 'on_second_tick'
 
 light_ns = cg.esphome_ns.namespace("light")
 LightState = light_ns.class_("LightState", cg.Component)
@@ -32,6 +33,7 @@ TimerStoppedTrigger = ns.class_('TimerStoppedTrigger', automation.Trigger.templa
 StopwatchStartedTrigger = ns.class_('StopwatchStartedTrigger', automation.Trigger.template())
 StopwatchPausedTrigger = ns.class_('StopwatchPausedTrigger', automation.Trigger.template())
 StopwatchResetTrigger = ns.class_('StopwatchResetTrigger', automation.Trigger.template())
+SecondTickTrigger = ns.class_('SecondTickTrigger', automation.Trigger.template())
 
 CONFIG_SCHEMA = cv.Schema({
     cv.GenerateID(): cv.declare_id(RingClock),
@@ -87,6 +89,9 @@ CONFIG_SCHEMA = cv.Schema({
     }),
     cv.Optional(CONF_ON_STOPWATCH_RESET): automation.validate_automation({
         cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(StopwatchResetTrigger),
+    }),
+    cv.Optional(CONF_ON_SECOND_TICK): automation.validate_automation({
+        cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SecondTickTrigger),
     }),
 }).extend(cv.COMPONENT_SCHEMA)
 
@@ -165,6 +170,9 @@ async def to_code(config):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(trigger, [], conf)
     for conf in config.get(CONF_ON_STOPWATCH_RESET, []):
+        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        await automation.build_automation(trigger, [], conf)
+    for conf in config.get(CONF_ON_SECOND_TICK, []):
         trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
         await automation.build_automation(trigger, [], conf)
 

@@ -25,7 +25,7 @@ esphome:
         - lambda: |-
             std::string tz = id(time_zone)->state;
             if (!tz.empty()) {
-              id(sntp_time)->set_timezone(tz);
+              id(RingClock)->set_timezone(tz);
               ESP_LOGI("main", "Boot: Applied restored timezone: %s", tz.c_str());
             }
         # Restore manual time sync state if it was active.
@@ -105,6 +105,18 @@ time:
                   id(alarm_enabled)->turn_off();
                 }
               }
+
+      # Hourly chime: short chime at the top of each hour (alarm takes priority)
+      - seconds: 0
+        minutes: 0
+        then:
+          - if:
+              condition:
+                and:
+                  - switch.is_on: hourly_chime
+                  - lambda: "return id(boot_complete) && !id(RingClock)->is_alarm_active() && !id(buzzer_rtttl)->is_playing();"
+              then:
+                - rtttl.play: "hourly_chime:d=8,o=6,b=120:e,b5,c,4g5"
 
   # Internet Time Sync (SNTP)
   - platform: sntp
@@ -255,7 +267,7 @@ text:
     on_value:
       then:
         - lambda: |-
-            id(sntp_time)->set_timezone(x);
+            id(RingClock)->set_timezone(x);
             ESP_LOGI("main", "Timezone updated to: %s", x.c_str());
         - lambda: |-
             id(timezone_configured) = true;

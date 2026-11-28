@@ -1,4 +1,10 @@
 #include "ring_clock.h"
+#include <cctype>
+#include <cinttypes>
+
+#ifdef USE_TIME_TIMEZONE
+#include "esphome/components/time/posix_tz.h"
+#endif
 
 // lwIP SNTP daemon control — allows truly stopping NTP syncs in manual mode.
 // on_time_sync is notification-only; lwIP has already applied settimeofday()
@@ -136,6 +142,7 @@ namespace ring_clock {
 
   void RingClock::add_on_alarm_triggered_callback(std::function<void()> callback) { this->_on_alarm_triggered_callback_.add(std::move(callback)); }
   void RingClock::on_alarm_triggered() { this->_on_alarm_triggered_callback_.call(); }
+  void RingClock::add_on_second_tick_callback(std::function<void()> callback) { this->_on_second_tick_callback_.add(std::move(callback)); }
 
   void RingClock::start_alarm() {
     _alarm_triggered_ms = millis();
@@ -323,8 +330,145 @@ namespace ring_clock {
 
     // Switch to manual mode — block future automatic SNTP overwrites
     set_sntp_enabled(false);
-    ESP_LOGI(TAG, "Manual time set — UTC epoch: %ld (tz_offset: %ds)",
+    ESP_LOGI(TAG, "Manual time set — UTC epoch: %ld (tz_offset: %" PRId32 "s)",
              (long)utc_epoch, tz_offset);
+  }
+
+#ifdef USE_TIME_TIMEZONE
+  namespace {
+    bool skip_tz_name(const std::string &s, size_t &pos) {
+      if (pos >= s.size()) return false;
+      if (s[pos] == '<') {
+        pos++;
+        while (pos < s.size() && s[pos] != '>') pos++;
+        if (pos >= s.size()) return false;
+        pos++;
+        return true;
+      }
+      size_t start = pos;
+      while (pos < s.size() && std::isalpha(static_cast<unsigned char>(s[pos]))) pos++;
+      return (pos - start) >= 3;
+    }
+
+    bool parse_uint(const std::string &s, size_t &pos, int32_t &out) {
+      size_t start = pos;
+      int32_t val = 0;
+      while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+        val = val * 10 + (s[pos] - '0');
+        pos++;
+      }
+      if (pos == start) return false;
+      out = val;
+      return true;
+    }
+
+    bool parse_tz_offset(const std::string &s, size_t &pos, int32_t &out) {
+      int32_t sign = 1;
+      if (pos < s.size() && s[pos] == '-') {
+        sign = -1;
+        pos++;
+      } else if (pos < s.size() && s[pos] == '+') {
+        pos++;
+      }
+      int32_t hours = 0, minutes = 0, seconds = 0;
+      if (!parse_uint(s, pos, hours)) return false;
+      if (pos < s.size() && s[pos] == ':') {
+        pos++;
+        if (!parse_uint(s, pos, minutes)) return false;
+        if (pos < s.size() && s[pos] == ':') {
+          pos++;
+          if (!parse_uint(s, pos, seconds)) return false;
+        }
+      }
+      out = sign * (hours * 3600 + minutes * 60 + seconds);
+      return true;
+    }
+
+    bool parse_dst_rule(const std::string &s, size_t &pos, esphome::time::DSTRule &rule) {
+      if (pos >= s.size()) return false;
+      char c = s[pos];
+      if (c == 'M' || c == 'm') {
+        rule.type = esphome::time::DSTRuleType::MONTH_WEEK_DAY;
+        pos++;
+        int32_t month = 0, week = 0, dow = 0;
+        if (!parse_uint(s, pos, month) || month < 1 || month > 12) return false;
+        if (pos >= s.size() || s[pos] != '.') return false;
+        pos++;
+        if (!parse_uint(s, pos, week) || week < 1 || week > 5) return false;
+        if (pos >= s.size() || s[pos] != '.') return false;
+        pos++;
+        if (!parse_uint(s, pos, dow) || dow < 0 || dow > 6) return false;
+        rule.month = static_cast<uint8_t>(month);
+        rule.week = static_cast<uint8_t>(week);
+        rule.day_of_week = static_cast<uint8_t>(dow);
+      } else if (c == 'J' || c == 'j') {
+        rule.type = esphome::time::DSTRuleType::JULIAN_NO_LEAP;
+        pos++;
+        int32_t day = 0;
+        if (!parse_uint(s, pos, day) || day < 1 || day > 365) return false;
+        rule.day = static_cast<uint16_t>(day);
+      } else if (std::isdigit(static_cast<unsigned char>(c))) {
+        rule.type = esphome::time::DSTRuleType::DAY_OF_YEAR;
+        int32_t day = 0;
+        if (!parse_uint(s, pos, day) || day < 0 || day > 365) return false;
+        rule.day = static_cast<uint16_t>(day);
+      } else {
+        return false;
+      }
+
+      rule.time_seconds = 2 * 3600;
+      if (pos < s.size() && s[pos] == '/') {
+        pos++;
+        if (!parse_tz_offset(s, pos, rule.time_seconds)) return false;
+      }
+      return true;
+    }
+
+    bool parse_posix_tz(const std::string &s, esphome::time::ParsedTimezone &tz) {
+      if (s.empty()) return false;
+      tz = {};
+      size_t pos = 0;
+      if (!skip_tz_name(s, pos)) return false;
+      if (pos >= s.size()) return false;
+      char c = s[pos];
+      if (!std::isdigit(static_cast<unsigned char>(c)) && c != '+' && c != '-') return false;
+      if (!parse_tz_offset(s, pos, tz.std_offset_seconds)) return false;
+
+      if (pos >= s.size()) return true;
+      if (s[pos] == ',') return false;
+      if (!std::isalpha(static_cast<unsigned char>(s[pos])) && s[pos] != '<') return true;
+      if (!skip_tz_name(s, pos)) return false;
+
+      if (pos < s.size() && s[pos] != ',' &&
+          (std::isdigit(static_cast<unsigned char>(s[pos])) || s[pos] == '+' || s[pos] == '-')) {
+        if (!parse_tz_offset(s, pos, tz.dst_offset_seconds)) return false;
+      } else {
+        tz.dst_offset_seconds = tz.std_offset_seconds - 3600;
+      }
+
+      if (pos >= s.size() || s[pos] != ',') return true;
+      pos++;
+      if (!parse_dst_rule(s, pos, tz.dst_start)) return false;
+      if (pos >= s.size() || s[pos] != ',') return false;
+      pos++;
+      if (!parse_dst_rule(s, pos, tz.dst_end)) return false;
+      return true;
+    }
+  }  // namespace
+#endif
+
+  void RingClock::set_timezone(const std::string &posix_tz) {
+#ifdef USE_TIME_TIMEZONE
+    esphome::time::ParsedTimezone parsed{};
+    if (!parse_posix_tz(posix_tz, parsed)) {
+      ESP_LOGE(TAG, "Invalid POSIX timezone string: '%s'", posix_tz.c_str());
+      return;
+    }
+    esphome::time::set_global_tz(parsed);
+    ESP_LOGI(TAG, "Applied global POSIX timezone: %s", posix_tz.c_str());
+#else
+    ESP_LOGW(TAG, "USE_TIME_TIMEZONE not enabled; cannot apply timezone '%s'", posix_tz.c_str());
+#endif
   }
 
   void RingClock::increment_hour() {
@@ -468,6 +612,15 @@ namespace ring_clock {
 
     // Fetch time once here; pass it into sub-renderers to avoid a second RTC read.
     esphome::ESPTime now = this->_time->now();
+
+    if (_has_time
+        && (_state == state::time || _state == state::time_fade || _state == state::time_tail || _state == state::alarm)
+        && now.second != _last_tick_second) {
+      if (_last_tick_second != -1) {
+        this->_on_second_tick_callback_.call();
+      }
+      _last_tick_second = now.second;
+    }
 
     if (!is_dynamic
         && now.second == _cache_s
@@ -1111,6 +1264,7 @@ namespace ring_clock {
   StopwatchStartedTrigger::StopwatchStartedTrigger(RingClock *p){ p->add_on_stopwatch_started_callback([this]()     { this->trigger(); }); }
   StopwatchPausedTrigger::StopwatchPausedTrigger(RingClock *p){ p->add_on_stopwatch_paused_callback([this]()        { this->trigger(); }); }
   StopwatchResetTrigger::StopwatchResetTrigger(RingClock *p)  { p->add_on_stopwatch_reset_callback([this]()         { this->trigger(); }); }
+  SecondTickTrigger::SecondTickTrigger(RingClock *p)          { p->add_on_second_tick_callback([this]()             { this->trigger(); }); }
 
 } // namespace ring_clock
 } // namespace esphome
